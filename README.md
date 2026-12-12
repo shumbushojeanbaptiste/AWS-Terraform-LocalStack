@@ -37,6 +37,50 @@ docker compose up -d
 The first start downloads the LocalStack image if it is not already present.
 The AWS-compatible gateway is available at `http://localhost:4566`.
 
+## LocalStack endpoints
+
+LocalStack uses one gateway endpoint for its AWS services. The endpoint depends
+on where the client is running:
+
+| Client location | Endpoint |
+| --- | --- |
+| Windows host, including a browser, Terraform, or AWS CLI | `http://localhost:4566` |
+| Another container on the same Docker Compose network | `http://localstack:4566` |
+| Container using the configured container-name alias on that network | `http://localstack-aws-lab:4566` |
+
+Use `http://localhost:4566` from Windows. The Compose port mapping is bound to
+`127.0.0.1`, so the gateway is available on this computer only. The hostname
+`localstack-aws-lab` is a Docker-network name; it normally will not resolve
+directly from Windows. For another container, prefer the Compose service name
+`localstack`, and make sure that container shares a Docker network with this
+Compose project.
+
+All enabled AWS services use the same gateway URL; you do not need a different
+port for S3, IAM, or EC2. For example, the S3 endpoint from Windows is
+`http://localhost:4566`, and from a container on the Compose network it is
+`http://localstack:4566`. Configure the AWS SDK/CLI with the relevant service
+and this endpoint. For S3, path-style URLs such as
+`http://localhost:4566/my-bucket/my-object` are useful for local testing.
+
+To make the endpoint accessible from other computers, change the Compose port
+mapping from:
+
+```yaml
+- "127.0.0.1:4566:4566"
+```
+
+to:
+
+```yaml
+- "4566:4566"
+```
+
+Then recreate the service with `docker compose up -d`. This publishes the port
+on the host's network interfaces; only do this on a trusted network and apply
+appropriate firewall rules. A remote client must use the Windows computer's
+reachable IP address (for example, `http://192.168.1.20:4566`), not
+`localhost` or the Docker container name.
+
 Check that the container is running:
 
 ```powershell
@@ -131,6 +175,25 @@ Check the logs or health endpoint to confirm it started. If you use Terraform
 for a newly enabled service, configure that service's endpoint in the Terraform
 AWS provider as well; enabling it in Compose alone does not add Terraform
 resources or provider endpoints.
+
+For example, after enabling SQS and DynamoDB, add their endpoints to the
+provider's `endpoints` block in `providers.tf`:
+
+```hcl
+endpoints {
+  s3       = "http://localhost:4566"
+  iam      = "http://localhost:4566"
+  ec2      = "http://localhost:4566"
+  sqs      = "http://localhost:4566"
+  dynamodb = "http://localhost:4566"
+}
+```
+
+Use `localhost` here because Terraform in this project runs on the Windows host.
+If Terraform runs inside a container on the same Compose network, use
+`http://localstack:4566` instead. Service endpoint names in Terraform are
+provider-specific; consult the provider documentation for the endpoint field
+name when adding other AWS services.
 
 Not every AWS service is fully emulated, and some services need additional
 configuration. For example, Lambda commonly needs Docker socket access and
